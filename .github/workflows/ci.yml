@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The publish workflow runs this whole CI before it publishes.
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   check:
