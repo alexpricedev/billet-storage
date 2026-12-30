@@ -28,7 +28,12 @@ export const fileFrom = (
   key,
   size: body.length,
   contentType,
-  stream: () => new Blob([body as Uint8Array<ArrayBuffer>]).stream(),
+  stream: (range) =>
+    new Blob([
+      (range
+        ? body.subarray(range.start, range.end)
+        : body) as Uint8Array<ArrayBuffer>,
+    ]).stream(),
   bytes: async () => body.slice(),
   text: async () => new TextDecoder().decode(body),
 });

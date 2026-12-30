@@ -36,6 +36,7 @@ export const SERVABLE_TYPES: Readonly<Record<string, ServableType>> =
     },
     mp4: { type: "video/mp4", download: false },
     webm: { type: "video/webm", download: false },
+    vtt: { type: "text/vtt; charset=utf-8", download: false },
     mp3: { type: "audio/mpeg", download: false },
   });
 

@@ -44,6 +44,47 @@ describe("s3", () => {
     await expect(storage.delete("a.png")).rejects.toThrow("Access Denied");
   });
 
+  test("a range asks the bucket for only that part", async () => {
+    const ranges: (string | null)[] = [];
+    const body = new Uint8Array(1000).map((_, i) => i % 256);
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req) {
+        if (req.method === "HEAD") {
+          return new Response(body, {
+            headers: { "Content-Type": "video/mp4" },
+          });
+        }
+        const range = req.headers.get("range");
+        ranges.push(range);
+        const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(range ?? "") ?? [];
+        if (start === undefined) return new Response(body);
+        return new Response(body.slice(Number(start), Number(end) + 1), {
+          status: 206,
+          headers: { "Content-Range": `bytes ${start}-${end}/${body.length}` },
+        });
+      },
+    });
+    try {
+      const storage = createS3Storage({
+        ...config,
+        region: "us-east-1",
+        endpoint: `http://127.0.0.1:${server.port}`,
+      });
+      const file = await storage.get("videos/v.mp4");
+      const read = async (start: number, end: number) =>
+        new Uint8Array(
+          await new Response(file?.stream({ start, end })).arrayBuffer(),
+        );
+      expect(await read(0, 100)).toEqual(body.slice(0, 100));
+      expect(await read(900, 1000)).toEqual(body.slice(900));
+      expect(ranges).toEqual(["bytes=0-99", "bytes=900-999"]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("publicUrl uses the public base, not the endpoint", () => {
     const storage = createS3Storage(
       { ...config, endpoint: "https://s3.provider.example" },

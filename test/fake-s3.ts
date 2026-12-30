@@ -55,6 +55,15 @@ export const fakeS3 = (): FakeBucket => {
         stream() {
           return new Blob([read().body as Uint8Array<ArrayBuffer>]).stream();
         },
+        slice(start, end) {
+          return {
+            stream() {
+              bucket.calls.push(`read ${key} ${start}-${end}`);
+              const part = read().body.slice(start, end);
+              return new Blob([part as Uint8Array<ArrayBuffer>]).stream();
+            },
+          };
+        },
         async bytes() {
           return read().body.slice();
         },

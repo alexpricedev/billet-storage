@@ -1,6 +1,6 @@
 {
   "name": "@alexpricedev/billet-storage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "File storage for Billet apps: an S3 bucket in production, a local directory in development, one interface for both. Bun.",
   "type": "module",
   "module": "src/index.ts",
