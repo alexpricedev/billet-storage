@@ -1,0 +1,115 @@
+name: Publish
+
+# Publishes @alexpricedev/billet-storage to npm when a version tag is pushed:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# npm trusted publishing (OIDC) authenticates the publish, so no npm token is
+# stored anywhere, and npm adds provenance automatically. npm trusts THIS
+# FILENAME: renaming or moving the file breaks every publish.
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Tag matches package.json, CHANGELOG has the section, commit is on main
+        run: |
+          version="$(jq -r .version package.json)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag is $GITHUB_REF_NAME but package.json says $version. Bump the version first."
+            exit 1
+          fi
+          if ! grep -qxF "## [$version]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [$version]' section."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The tagged commit is not on main. Tag a commit that has been merged."
+            exit 1
+          fi
+
+  ci:
+    name: CI
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  # The only job npm will accept a publish from. It installs none of the
+  # project's dependencies, so none of their code runs beside that credential.
+  publish:
+    name: Publish to npm
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # Trusted publishing needs npm 11.5.1 or later. Pinned rather than left
+      # to whichever npm the runner's Node bundles.
+      - run: npm install -g npm@11.21.3
+      # No build step: the package ships its TypeScript source.
+      - name: Publish, unless this version is already on npm
+        run: |
+          spec="$(jq -r '"\(.name)@\(.version)"' package.json)"
+          if npm view "$spec" version >/dev/null 2>&1; then
+            echo "::notice::$spec is already on npm; nothing to publish"
+          else
+            npm publish
+          fi
+      # npm accepts an upload before it serves it, so wait: a green run then
+      # means the version can be installed.
+      - name: Wait until npm serves the version
+        run: |
+          url="$(jq -r '"https://registry.npmjs.org/\(.name | sub("/"; "%2F"))/\(.version)"' package.json)"
+          deadline=$((SECONDS + 900))
+          until [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$url" || true)" = "200" ]; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::npm accepted the version but hasn't served it after 15 minutes. Re-run this job once it appears; the publish step will skip."
+              exit 1
+            fi
+            sleep 10
+          done
+
+  release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create it from the CHANGELOG section
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "The release already exists"
+            exit 0
+          fi
+          awk -v h="## [${GITHUB_REF_NAME#v}]" '$0==h{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "billet-storage ${GITHUB_REF_NAME#v}" --notes-file notes.md

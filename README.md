@@ -276,6 +276,20 @@ bun run check   # biome + tsc
 bun test        # no network: S3 runs against an in-memory fake and a loopback server
 ```
 
+## Releasing
+
+1. In a PR, bump `version` in `package.json` and add a matching `## [<version>]` section at the top of `CHANGELOG.md`. Merge it.
+2. Tag the merged commit on main and push the tag:
+
+   ```bash
+   git switch main && git pull --ff-only
+   git tag v<version> && git push origin v<version>
+   ```
+
+`.github/workflows/publish.yml` then checks that the tag matches `package.json`, that the CHANGELOG has the section and that the commit is on main. It runs the full CI, publishes to npm, waits until npm serves the version, and creates a GitHub release from the CHANGELOG section. If a check fails, nothing is published: fix it, delete the tag and tag again.
+
+Publishing uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no npm token to store or rotate. npm trusts this repository and the filename `publish.yml`; renaming the file breaks publishing.
+
 ## License
 
 MIT
