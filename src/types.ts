@@ -1,6 +1,15 @@
 /** What `put` accepts. A `Blob` covers `Bun.file(...)` and an uploaded `File`. */
 export type StorageBody = Uint8Array | ArrayBuffer | Blob | string;
 
+/**
+ * Part of an object, in bytes, as `Blob.slice` counts them: from `start` up to
+ * but not including `end`, both within the object's `size`.
+ */
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
 /** One stored object, as `get` returns it. The bytes are read on demand. */
 export interface StoredFile {
   key: string;
@@ -11,7 +20,8 @@ export interface StoredFile {
    * extension implies (disk, which keeps no metadata).
    */
   contentType: string;
-  stream(): ReadableStream<Uint8Array>;
+  /** The whole object, or only `range` of it, read from the store on demand. */
+  stream(range?: ByteRange): ReadableStream<Uint8Array>;
   bytes(): Promise<Uint8Array>;
   text(): Promise<string>;
 }

@@ -1,6 +1,6 @@
 import { servableType } from "./content-types";
 import { assertKey } from "./keys";
-import type { Storage } from "./types";
+import type { ByteRange, Storage } from "./types";
 
 export interface StorageHandlerOptions {
   /**
@@ -44,6 +44,33 @@ const keyFromPath = (rest: string): string | null => {
 };
 
 /**
+ * What a `Range` header asks for, as a range within an object of `size` bytes.
+ * `null` means send the whole object: there is no header, it is malformed, or
+ * it names several ranges, which a server may ignore. `"unsatisfiable"` is a
+ * well-formed range with none of the object in it.
+ */
+const requestedRange = (
+  header: string | null,
+  size: number,
+): ByteRange | "unsatisfiable" | null => {
+  const match = /^bytes=[ \t]*(\d*)-(\d*)[ \t]*$/i.exec(header ?? "");
+  if (!match) return null;
+  const [, first, last] = match as unknown as [string, string, string];
+  if (first === "") {
+    if (last === "") return null;
+    const length = Math.min(Number(last), size);
+    return length === 0 ? "unsatisfiable" : { start: size - length, end: size };
+  }
+  const start = Number(first);
+  if (last !== "" && Number(last) < start) return null;
+  if (start >= size) return "unsatisfiable";
+  return {
+    start,
+    end: last === "" ? size : Math.min(Number(last) + 1, size),
+  };
+};
+
+/**
  * A route handler that serves a store, for development against the disk
  * driver: `(req) => Response | null`. It answers `null` for any path outside
  * `prefix`, so it slots in front of an app's own fallback.
@@ -54,6 +81,10 @@ const keyFromPath = (rest: string): string | null => {
  * the same 404, so the response says nothing about what exists. The
  * `Content-Type` comes from the allowlist by extension, never from what the
  * object was stored with.
+ *
+ * A single byte range is answered with a 206, read from the store as only that
+ * part. Safari won't play a video without it, and no browser can skip through
+ * one.
  *
  * It does no access control. Anything under the prefix is public to whoever
  * can reach the app.
@@ -84,6 +115,7 @@ export const createStorageHandler = (
     const headers: Record<string, string> = {
       "Content-Type": servable.type,
       "Content-Length": String(file.size),
+      "Accept-Ranges": "bytes",
       "Cache-Control": cacheControl,
       "X-Content-Type-Options": "nosniff",
     };
@@ -92,8 +124,28 @@ export const createStorageHandler = (
       headers["Content-Disposition"] =
         `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
     }
-    return new Response(req.method === "HEAD" ? null : file.stream(), {
-      headers,
-    });
+
+    // No validator is ever sent, so an `If-Range` can't match: send it all.
+    const range = req.headers.has("If-Range")
+      ? null
+      : requestedRange(req.headers.get("Range"), file.size);
+    if (range === "unsatisfiable") {
+      return new Response("Range Not Satisfiable", {
+        status: 416,
+        headers: {
+          "Cache-Control": "no-store",
+          "Content-Range": `bytes */${file.size}`,
+        },
+      });
+    }
+    if (range) {
+      headers["Content-Range"] =
+        `bytes ${range.start}-${range.end - 1}/${file.size}`;
+      headers["Content-Length"] = String(range.end - range.start);
+    }
+    return new Response(
+      req.method === "HEAD" ? null : file.stream(range ?? undefined),
+      { status: range ? 206 : 200, headers },
+    );
   };
 };

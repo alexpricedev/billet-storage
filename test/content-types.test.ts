@@ -29,6 +29,10 @@ describe("the content-type allowlist", () => {
     expect(contentTypeFor(".png")).toBeNull();
   });
 
+  test("serves captions as UTF-8 WebVTT", () => {
+    expect(contentTypeFor("captions/en.vtt")).toBe("text/vtt; charset=utf-8");
+  });
+
   test("ignores Object prototype names", () => {
     expect(servableType("a.constructor")).toBeNull();
     expect(servableType("a.__proto__")).toBeNull();

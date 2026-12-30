@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.0]
+
+- `createStorageHandler` answers byte ranges, so Safari plays a video served from it and every browser can skip through one. Every file is sent with `Accept-Ranges: bytes`; a single range gets a `206` with `Content-Range`, a range past the end a `416`, and a malformed or multiple range the whole file as before. `HEAD` gets the same headers.
+- `StoredFile.stream` takes an optional `{ start, end }` and reads only that part. The S3 driver asks the bucket for just that range.
+- `vtt` is served, as `text/vtt; charset=utf-8`, for a video's captions.
+- **If you pass your own `client` to `createS3Storage`**, its `file()` now also needs `slice(start, end)`. `Bun.S3Client` already has it.
+- **If your app compresses responses**, check that it leaves a `206` alone.
+
 ## [0.1.0]
 
 - Initial release: one `Storage` interface (`put`, `get`, `delete`, `publicUrl`) for any file, with three drivers: `createS3Storage` (Bun's built-in S3 client, credentials always passed explicitly), `createDiskStorage` (development and tests; refused under `NODE_ENV=production`) and `createMemoryStorage` (tests).

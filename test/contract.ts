@@ -48,6 +48,21 @@ export const storageContract = (
       expect(read).toEqual(new Uint8Array([137, 80, 78, 71]));
     });
 
+    test("stream(range) yields only that part, end not included", async () => {
+      const storage = await make();
+      await storage.put("video/v.mp4", new Uint8Array([0, 1, 2, 3, 4, 5]));
+      const file = await storage.get("video/v.mp4");
+      const read = async (start: number, end: number) => [
+        ...new Uint8Array(
+          await new Response(file?.stream({ start, end })).arrayBuffer(),
+        ),
+      ];
+      expect(await read(0, 2)).toEqual([0, 1]);
+      expect(await read(2, 5)).toEqual([2, 3, 4]);
+      expect(await read(5, 6)).toEqual([5]);
+      expect(await read(0, 6)).toEqual([0, 1, 2, 3, 4, 5]);
+    });
+
     test("put overwrites", async () => {
       const storage = await make();
       await storage.put("x.txt", "one");

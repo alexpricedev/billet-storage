@@ -34,6 +34,8 @@ export interface S3ClientLike {
   file(key: string): {
     stat(): Promise<{ size: number; type: string }>;
     stream(): ReadableStream<Uint8Array>;
+    /** Part of the object; its `stream` asks the bucket for only that part. */
+    slice(start: number, end: number): { stream(): ReadableStream<Uint8Array> };
     bytes(): Promise<Uint8Array>;
     text(): Promise<string>;
   };
@@ -103,7 +105,8 @@ export function createS3Storage(
         key,
         size: stats.size,
         contentType: stats.type || DEFAULT_CONTENT_TYPE,
-        stream: () => file.stream(),
+        stream: (range) =>
+          (range ? file.slice(range.start, range.end) : file).stream(),
         bytes: () => file.bytes(),
         text: () => file.text(),
       };

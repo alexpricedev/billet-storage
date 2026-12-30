@@ -59,7 +59,7 @@ interface StoredFile {
   key: string;
   size: number;
   contentType: string;
-  stream(): ReadableStream<Uint8Array>;
+  stream(range?: { start: number; end: number }): ReadableStream<Uint8Array>;
   bytes(): Promise<Uint8Array>;
   text(): Promise<string>;
 }
@@ -67,6 +67,7 @@ interface StoredFile {
 
 - `put` overwrites. `contentType` defaults to the type the key's extension implies, else `application/octet-stream`.
 - `get` returns `null` for a missing key. The bytes aren't read until you call `stream()`, `bytes()` or `text()`, so `new Response(file.stream())` streams a large file without buffering it.
+- `stream({ start, end })` reads only part of the object, up to but not including `end`, as `Blob.slice` counts. On S3 that is a ranged request, so the bucket sends only that part.
 - `publicUrl` encodes each segment of the key. It is `null` only for an S3 store with no public base URL (a private bucket). `PublicStorage` is the same interface with `publicUrl` typed as `string`: disk, memory, and S3 created with a `publicBaseUrl` return it.
 
 **Keys** are `/`-separated segments, such as `media/0f8e…/640.webp` or `reports/2026-09/summary.pdf`. Every driver refuses, with an `InvalidKeyError` and before any I/O, a key that is empty or longer than 1024 bytes, starts or ends with `/`, has an empty, `.` or `..` segment, or contains a backslash or a control character. Never build a key from raw user input without your own validation first; generated ids are the safe default.
@@ -160,7 +161,8 @@ Call it once at boot, so a production deploy without a bucket fails at startup r
 - Under the prefix, it answers with the file or a refusal:
   - `GET` and `HEAD` are served. Any other method gets a `405`.
   - **Traversal is refused.** Each segment is decoded on its own (so `%2F` can't create a segment), then checked with `assertKey`. `..`, `%2e%2e%2f`, backslashes, NUL bytes and broken encodings all get a 404.
-  - **The content type comes from a fixed allowlist**, by extension: jpg, jpeg, png, webp, avif, gif, pdf, txt, json, csv, zip, xlsx, docx, mp4, webm, mp3. It never uses the type the object was stored with. Anything else, including SVG, HTML, XML, JS, CSS or no extension, gets the same 404 as a missing file, so the response says nothing about what exists. csv, zip, xlsx and docx are sent with `Content-Disposition: attachment`.
+  - **The content type comes from a fixed allowlist**, by extension: jpg, jpeg, png, webp, avif, gif, pdf, txt, json, csv, zip, xlsx, docx, mp4, webm, vtt, mp3. It never uses the type the object was stored with. Anything else, including SVG, HTML, XML, JS, CSS or no extension, gets the same 404 as a missing file, so the response says nothing about what exists. csv, zip, xlsx and docx are sent with `Content-Disposition: attachment`.
+  - **Byte ranges:** every file says `Accept-Ranges: bytes`. A single range (`bytes=0-99`, `bytes=100-`, `bytes=-500`) gets a `206` with only that part, and a range past the end gets a `416`. A malformed header, or several ranges, gets the whole file. Safari won't play a video without this. If your app compresses responses, make sure it leaves a `206` alone: compressing one breaks the byte positions it names.
   - **Safe headers:** `X-Content-Type-Options: nosniff`, and `Cache-Control: no-cache` by default (the browser revalidates, which is right when a key can be overwritten). A 404 is `no-store`.
 
 | Option | Default | |

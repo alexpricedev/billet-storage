@@ -92,7 +92,8 @@ export const createDiskStorage = (
         key,
         size: file.size,
         contentType: contentTypeFor(key) ?? DEFAULT_CONTENT_TYPE,
-        stream: () => file.stream(),
+        stream: (range) =>
+          (range ? file.slice(range.start, range.end) : file).stream(),
         bytes: () => file.bytes(),
         text: () => file.text(),
       };

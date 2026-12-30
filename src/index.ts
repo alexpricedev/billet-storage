@@ -25,4 +25,10 @@ export {
   type S3StorageConfig,
 } from "./s3";
 export { createStorageHandler, type StorageHandlerOptions } from "./serve";
-export type { PublicStorage, Storage, StorageBody, StoredFile } from "./types";
+export type {
+  ByteRange,
+  PublicStorage,
+  Storage,
+  StorageBody,
+  StoredFile,
+} from "./types";
